@@ -10,7 +10,7 @@
 | **Ссылка на работу №1** | https://github.com/krissieer/Software-system-architecture-design/tree/lab1 |
 | **Ссылка на работу №2** | https://github.com/krissieer/Software-system-architecture-design/tree/lab2 |
 | **Хранилище** | https://github.com/krissieer/Software-system-architecture-design/tree/main |
-| **Выбранный вариант использования** | ВИ-01 [ФТ-01] Загрузить решение |
+| **Выбранный вариант использования** | ВИ-02 [ФТ-02] Запустить код в песочнице |
 
 **Тема:** Использование принципов проектирования на уровне методов и классов.
 
@@ -20,8 +20,7 @@
 
 ## Краткое описание выбранного варианта использования
 
-UC-01 «Загрузить решение» — центральный сценарий системы: студент отправляет исходный код, система проверяет дедлайн (UC-05), ставит задачу в очередь, запускает код в песочнице (UC-02), считает оценку по критериям преподавателя (UC-03), сохраняет протокол прогона (UC-08) и отправляет решение на проверку плагиата (UC-09). Он выбран, потому что включает больше всего деловой логики (дедлайн, взвешенная оценка по тестам и метрикам) и проходит через оба программных контейнера — API Container и Grader Worker.
-
+UC-02 «Запустить код в песочнице» — ядро системы. Получив задачу из очереди, система запускает решение студента в изолированном контейнере на тестах преподавателя, считает метрики, вычисляет итоговую оценку (UC-03), сохраняет протокол прогона (UC-08) и ставит решение в очередь на проверку плагиата (UC-09). Вариант выбран, потому что в нём больше всего деловой логики: критерии разных видов, взвешенная оценка, смена статусов отправки и обработка сбоев. Его выполняет контейнер Grader Worker
 
 ---
 
@@ -56,10 +55,10 @@ UC-01 «Загрузить решение» — центральный сцен�
 | [1] | `JobConsumer` | Приём задачи из очереди, подтверждение, отправка в dead-letter | FR-02 | `src/worker/job_consumer.py` |
 | [2] | `Orchestrator` | Служба: сценарий проверки и смена статусов | FR-02, FR-03, FR-08 | `src/worker/orchestrator.py` |
 | [3] | `TestRunner` | Запуск тестов в Runner | FR-02 | `src/infra/subprocess_runner.py` |
-| [4] | `MetricCalculator` | Подсчёт метрик | FR-03, FR-07 | `src/worker/metric_calculator.py` |
-| [5] | `ScoreCalculator`¹ | Подсчёт итоговой оценки | FR-03 | `src/worker/score_calculator.py` (использует `src/domain/models.py`) |
-| [6] | `JobRepository` | Хранилище | FR-08 | `src/infra/in_memory.py` (`InMemoryJobRepository`) |
-| [7] | `PlagiarismTaskPublisher` | Публикация задачи на плагиат | FR-09 | `src/infra/in_memory.py` (`InMemoryQueue.publish_plagiarism`) |
+| [4] | `MetricCalculator` | Подсчёт метрик | FR-03, FR-07 |  `src/worker/metric_calculator.py` |
+| [5] | `ScoreCalculator`¹ | Подсчёт итоговой оценки | FR-03 | `src/worker/score_calculator.py` |
+| [6] | `JobRepository` | Хранилище | FR-08 | `src/infra/in_memory.py` |
+| [7] | `PlagiarismTaskPublisher` | Публикация задачи на плагиат | FR-09 | `src/infra/in_memory.py` |
 
 Контейнеры Message Queue, Database и Runner на диаграмме показаны как внешние для Grader Worker
 
@@ -150,24 +149,17 @@ API Container после приёма решения (UC-01) кладёт зад
 
 ## 4. Модель базы данных
 
-![Базы данных](./docs/db-classes.png)
-
 ```mermaid
 erDiagram
-    USERS ||--o{ ENROLLMENTS : "учится/ведёт"
-    COURSES ||--o{ ENROLLMENTS : "включает"
     COURSES ||--o{ ASSIGNMENTS : "содержит"
-    USERS ||--o{ ASSIGNMENTS : "создаёт (преподаватель)"
     ASSIGNMENTS ||--|{ CRITERIA : "определяет"
     ASSIGNMENTS ||--o{ SUBMISSIONS : "получает"
-    USERS ||--o{ SUBMISSIONS : "отправляет (студент)"
-    SUBMISSIONS ||--o{ RUNS : "проверяется"
-    RUNS ||--|{ CRITERION_RESULTS : "содержит"
+    USERS ||--o{ SUBMISSIONS : "отправляет"
+    SUBMISSIONS ||--o{ CRITERION_RESULTS : "результаты проверки"
     CRITERIA ||--o{ CRITERION_RESULTS : "оценивается"
-    SUBMISSIONS ||--o{ PLAGIARISM_MATCHES : "сходство (источник)"
-    SUBMISSIONS ||--o{ PLAGIARISM_MATCHES : "сходство (с чем сравнили)"
-    ASSIGNMENTS ||--o{ GRADES : "итоговая оценка"
+    SUBMISSIONS ||--o{ PLAGIARISM_MATCHES : "сходство"
     USERS ||--o{ GRADES : "получает"
+    ASSIGNMENTS ||--o{ GRADES : "итоговая оценка"
     SUBMISSIONS ||--o| GRADES : "лучшая попытка"
 
     USERS {
@@ -178,19 +170,12 @@ erDiagram
     }
     COURSES {
         bigint id PK "NOT NULL"
-        varchar code UK "NOT NULL"
         varchar title "NOT NULL"
-    }
-    ENROLLMENTS {
-        bigint user_id PK, FK "NOT NULL"
-        bigint course_id PK, FK "NOT NULL"
     }
     ASSIGNMENTS {
         bigint id PK "NOT NULL"
         bigint course_id FK "NOT NULL"
-        bigint author_id FK "NOT NULL"
         varchar title "NOT NULL"
-        text description "NULL"
         timestamptz deadline "NOT NULL"
     }
     CRITERIA {
@@ -212,14 +197,8 @@ erDiagram
         numeric score "NULL до проверки"
         timestamptz submitted_at "NOT NULL"
     }
-    RUNS {
-        bigint id PK "NOT NULL"
-        bigint submission_id FK "NOT NULL"
-        timestamptz started_at "NOT NULL"
-        int duration_ms "NOT NULL"
-    }
     CRITERION_RESULTS {
-        bigint run_id PK, FK "NOT NULL"
+        bigint submission_id PK, FK "NOT NULL"
         bigint criterion_id PK, FK "NOT NULL"
         boolean passed "NULL, для TEST"
         numeric value "NULL, для METRIC"
@@ -241,84 +220,173 @@ erDiagram
 
 **Пояснения:**
 
-Курс (`courses`) содержит много заданий, задание — много критериев (минимум один) и много отправок. Связь пользователей с курсами «многие ко многим» реализована через `enrollments`. Отправка может иметь 0..N прогонов, а прогон хранит результат по каждому критерию (`criterion_results`, составной PK). Итоговая оценка (`grades`) единственная для пары «студент — задание» и ссылается на лучшую попытку (0..1 на отправку), ручная корректировка преподавателя хранится рядом. Сходство работ для проверки плагиата — связь «отправка к отправке» (`plagiarism_matches`)
-
+Курс (courses) содержит много заданий, задание — много критериев (минимум один) и много отправок. Для каждой отправки по каждому критерию сохраняется результат (criterion_results), а статус и итоговый балл хранятся в самой отправке. Итоговая оценка (grades) единственная для пары «студент — задание» и ссылается на лучшую попытку, ручная корректировка преподавателя хранится рядом. Сходство работ для проверки плагиата записывается парами «отправка — другая отправка» (plagiarism_matches)
 
 ---
 
 ## 5. Применение основных принципов разработки
 
+| Принцип | Где применён | Что даёт |
+|---|---|---|
+| KISS | `src/worker/score_calculator.py` | Оценка — взвешенное среднее в трёх строках, можно пересчитать вручную |
+| YAGNI | `src/domain/models.py`, список не реализованного | Один язык, один файл, без повторных попыток и алгоритма плагиата: нет кода ока нет необходимости |
+| DRY | `src/worker/orchestrator.py` (`_of_type`) | Выбор критериев по виду записан один раз, формула оценки — только в `ScoreCalculator` |
+| SRP | `src/worker/*`, `src/infra/subprocess_runner.py` | У каждого класса одна причина для изменения |
+| OCP | `src/domain/models.py` (`Criterion`), `metric_calculator.py` | Новый критерий или метрика добавляются без правки `ScoreCalculator` и `MetricCalculator` |
+| LSP | `src/infra/subprocess_runner.py`, тест подстановки Runner | Любая реализация `TestRunner` подставляется в `Orchestrator` без последствий |
+| ISP | `src/ports.py` | Потребитель видит только нужные ему методы |
+| DIP | `src/worker/orchestrator.py`, `tests/test_grading_flow.py::build` | Воркер зависит от интерфейсов, а не от Docker, Redis и SQLAlchemy |
+
+
 ### 5.1 KISS — «делай проще»
 
-**Где:** `<файл>`.
+**Где:** `src/worker/score_calculator.py`.
 
-```typescript
+```python
+class ScoreCalculator:
+    def calculate(self, criteria: Sequence[Criterion], report: RunReport) -> float:
+        total = sum(c.weight for c in criteria)
+        if total == 0:
+            return 0.0
+        earned = sum(c.weight * c.score(report) for c in criteria)
+        return round(earned / total * 100, 2)
 ```
 
-**Что даёт:** <1–2 предложения.>
+**Что даёт:** оценка — это обычное взвешенное среднее в трёх строках, без иерархий стратегий и формульного языка. Преподаватель и проверяющий могут пересчитать результат вручную.
 
 ### 5.2 YAGNI — «не понадобится — не делай»
 
-**Где:** `<файл либо описание того, что сознательно не реализовано>`.
+**Где:** `src/domain/models.py` и сознательно не реализованные вещи.
 
-```typescript
+```python
+@dataclass
+class GradingJob:
+    submission_id: int
+    source_code: str               
+    criteria: list[Criterion] = field(default_factory=list)
+    ...
 ```
 
-**Что даёт:** <…>
+**Что даёт:** в воркере нет запуска на нескольких языках (только Python), проектов из нескольких файлов, автоматических повторных попыток при сбое (неудачные задачи остаются со статусом FAILED или в dead-letter и разбираются вручную), параллельных прогонов тестов и самого алгоритма плагиата (воркер только публикует задачу). Бюджет университета мал, не тратятся ресурсы на функциональность, которая пока не требуется для решения поставленной задачи.
+
 
 ### 5.3 DRY — «не повторяйся»
 
-**Где:** `<файл>`.
+**Где:** `src/worker/orchestrator.py`, `src/domain/models.py`.
 
-```typescript
+```python
+def _of_type(criteria, kind):
+    return [c for c in criteria if isinstance(c, kind)]
+
+tests = _of_type(job.criteria, TestCriterion)
+metric_names = {c.metric for c in _of_type(job.criteria, MetricCriterion)}
 ```
 
-**Что даёт:** <…>
+**Что даёт:** выбор критериев по виду записан один раз и используется и для тестов, и для метрик. Точно так же способ вычисления доли выполнения записан только в методе `score` самого критерия, а формула итоговой оценки — только в `ScoreCalculator`; оба места нигде не дублируются.
 
 ### 5.4 SRP — принцип единственной ответственности
 
-**Где:** `<файлы>`.
+**Где:** `src/worker/orchestrator.py`, `score_calculator.py`, `metric_calculator.py`, `src/infra/subprocess_runner.py`.
 
-```typescript
+```python
+class Orchestrator:  
+    def process(self, submission_id: int) -> None:
+        job = self._jobs.get_submission_with_tests(submission_id)
+        if job is None:
+            raise JobNotFoundError(submission_id)
+        self._results.update_status(submission_id, GradingStatus.RUNNING)
+        ...
+        test_results = self._tests.run(job.source_code, tests)
+        report = RunReport(test_results, self._metrics.measure(job.source_code, metric_names))
+        score = self._score.calculate(job.criteria, report)
+        self._results.save_result(submission_id, report, score)
+        self._plagiarism.publish_plagiarism(submission_id)
 ```
 
-**Что даёт:** <…>
+**Что даёт:** у каждого класса одна причина для изменения: `TestRunner` меняется при смене способа запуска кода, `MetricCalculator` — при добавлении метрик, `ScoreCalculator` — при смене формулы, `JobRepository` — при смене схемы БД, `Orchestrator` — только при смене порядка шагов.
 
 ### 5.5 OCP — принцип открытости/закрытости
 
-**Где:** `<файл>`.
+**Где:** `src/domain/models.py` (протокол `Criterion`), `src/worker/score_calculator.py`, `src/worker/metric_calculator.py`.
 
-```typescript
+```python
+class Criterion(Protocol):
+    id: int
+    weight: float
+    def score(self, report: RunReport) -> float: ...
+
+@dataclass(frozen=True)
+class MetricCriterion:
+    id: int; weight: float; metric: str; max_value: float
+    def score(self, report: RunReport) -> float:
+        value = report.metrics.get(self.metric)
+        return 1.0 if value is not None and value <= self.max_value else 0.0
+
+DEFAULT_METRICS = {"loc": ..., "max_line_length": ...} 
 ```
 
-**Что даёт:** <…>
+**Что даёт:** преподаватели сами определяют критерии (требование задачи). Новый вид критерия, например «доля пройденных тестов», — это новый класс с методом `score`, а `ScoreCalculator` остаётся без изменений. Новая метрика добавляется записью в словарь.
 
 ### 5.6 LSP — принцип подстановки Барбары Лисков
 
-**Где:** `<файл>`.
+**Где:** `src/infra/subprocess_runner.py`, `ScriptedRunner` и тест `test_runners_are_interchangeable` в `tests/test_grading_flow.py`
 
-```typescript
+```python
+def test_runners_are_interchangeable(self):                            
+    """Любая реализация TestRunner проходит одни и те же проверки."""
+    for runner in (SubprocessRunner(), ScriptedRunner()):
+        with self.subTest(type(runner).__name__):
+            result = runner.run(GOOD, TESTS)
+            self.assertEqual(set(result), {1, 2})               
+            self.assertTrue(all(isinstance(v, bool) for v in result.values()))
+            repo, _, consumer = build(GOOD, runner)           
+            consumer.poll_once()
+            self.assertEqual(repo.get(1).status, GradingStatus.GRADED)
 ```
 
-**Что даёт:** <…>
+**Что даёт:** любая реализация `TestRunner` (подпроцесс, Docker, заглушка) возвращает результат для каждого теста и не бросает ничего, кроме `RunnerError`. Одни и те же тесты проходят для обеих реализаций, поэтому `Orchestrator` работает с любой из них одинаково, и замена `subprocess` на Docker ничего не ломает.
 
 ### 5.7 ISP — принцип разделения интерфейсов
 
-**Где:** `<файл>`.
+**Где:** `src/ports.py`.
 
-```typescript
+```python
+class GradingTaskSource(Protocol):
+    def pop_grading(self) -> int | None: ...
+    def ack_grading(self, submission_id: int) -> None: ...
+
+class DeadLetterPublisher(Protocol):
+    def send_to_dead_letter(self, submission_id: int) -> None: ...
+
+class JobReader(Protocol):
+    def get_submission_with_tests(self, submission_id: int) -> GradingJob | None: ...
+
+class ResultWriter(Protocol):
+    def update_status(self, submission_id: int, status: GradingStatus) -> None: ...
+    def save_result(self, submission_id: int, report: RunReport, score: float) -> None: ...
+    def mark_failed(self, submission_id: int, reason: str) -> None: ...
+
+class PlagiarismTaskPublisher(Protocol):
+    def publish_plagiarism(self, submission_id: int) -> None: ...
 ```
 
-**Что даёт:** <…>
+**Что даёт:** `JobConsumer` видит из очереди только получение и подтверждение задачи и отправку в dead-letter, а `Orchestrator` — только загрузку, запись статуса и результата и публикацию на плагиат. Одна реальная очередь реализует несколько узких интерфейсов (`InMemoryQueue`), но потребители не зависят от лишних методов и не могут случайно их вызвать. Воркер, например, не может положить задачу на проверку: это делает только API Container.
 
 ### 5.8 DIP — принцип инверсии зависимостей
 
-**Где:** `<файл>`.
+**Где:** `src/worker/orchestrator.py`
 
-```typescript
+```python
+class Orchestrator:
+    def __init__(self, jobs: JobReader, results: ResultWriter, tests: TestRunner,
+                 metrics: MetricMeasurer, score: ScoreCalculator,
+                 plagiarism: PlagiarismTaskPublisher):
+        ...
 ```
 
-**Что даёт:** <…>
+**Что даёт:** `Orchestrator` зависит от интерфейсов, а не от SQLAlchemy, Redis или Docker
+Бизнес-логика отделена от технических реализаций. Компоненты можно независимо заменять и тестировать, используя другие реализации интерфейсов
+
 
 ---
 
@@ -326,24 +394,24 @@ erDiagram
 
 ### 6.1 BDUF — масштабное проектирование прежде всего
 
-**Что это:** <1–2 предложения.>
-**Применимость в проекте:** <…>
-**Заключение:** применяем либо отклоняем, потому что <…>.
+**Что это:** полное проектирование системы до начала разработки, с детальной документацией и фиксацией всех решений заранее.
+**Применимость в проекте:** требования известны (300 студентов, перечень функциональных требований), но бюджет мал, а детали (набор метрик, форматы критериев, поведение LMS) будут уточняться по мере использования. Полная проработка заранее была бы дорогой и быстро устарела бы. Но один участок менять дорого: интеграция с LMS на мэйнфрейме.
+**Заключение:** отклоняем в полном виде. Заранее фиксируем только дорогие в изменении решения: границы контейнеров, схему БД и интерфейсы к LMS. Внутреннее устройство API Container, набор метрик и детали UI проектируем итерациями.
 
 ### 6.2 SoC — разделение ответственности
 
-**Что это:** <…>
-**Применимость в проекте:** <…>
-**Заключение:** <…>.
+**Что это:** разбиение системы на части, каждая из которых отвечает за свой аспект.
+**Применимость в проекте:** естественное для системы: приём запроса (API Container) отделён от тяжёлой проверки (Grader Worker) через очередь, запуск чужого кода изолирован в Runner, внутри воркера разделены приём задачи, сценарий, запуск, метрики, оценка и хранилище.
+**Заключение:** применяем, потому что проверка кода может занимать секунды, а студент не должен ждать ответа, и потому что исполнение недоверенного кода должно быть отделено от остальной системы. В коде эти границы видны как отдельные компоненты воркера и интерфейсы между ними.
 
 ### 6.3 MVP — минимально жизнеспособный продукт
 
-**Что это:** <…>
-**Применимость в проекте:** <…>
-**Заключение:** <…>.
+**Что это:** первая версия с минимальным набором функций, которая уже даёт пользователю ценность и позволяет получить обратную связь.
+**Применимость в проекте:** у университета мало бюджета на ИТ, а нагрузка умеренная. Минимальная ценность: студент загружает код, получает оценку по тестам и видит историю попыток, преподаватель задаёт тесты и дедлайн.
+**Заключение:** применяем, поэтапная реализация позволит сначала получить работающую систему с основными возможностями, а затем расширять её в зависимости от потребностей пользователей.
 
 ### 6.4 PoC — доказательство концепции
 
-**Что это:** <…>
-**Применимость в проекте:** <…>
-**Заключение:** <…>.
+**Что это:** небольшой прототип, который проверяет, что самое рискованное техническое решение вообще работает.
+**Применимость в проекте:** есть два риска. Первый: безопасный запуск чужого кода (лимиты CPU, памяти и времени, запрет сети) в Docker. Второй: интеграция с LMS на мэйнфрейме, в которую трудно вносить изменения.
+**Заключение:** применяем точечно. Делаем PoC запуска вредоносных решений (бесконечный цикл, fork-бомба, чтение файлов) в Runner и PoC передачи одной оценки в тестовый контур LMS. Остальные части системы типовые и в PoC не нуждаются.
